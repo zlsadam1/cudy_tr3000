@@ -56,9 +56,6 @@ sed -i '1i\
 src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git;main\
 src-git passwall_luci https://github.com/Openwrt-Passwall/openwrt-passwall.git;main' feeds.conf.default
 
-sed -i '1i\
-src-git amneziawg https://github.com/this-username-has-been-taken/amneziawg-openwrt.git;master' feeds.conf.default
-
 echo "src-git trafficctl https://github.com/YusDyr/luci-app-trafficctl.git" >>feeds.conf.default
 # turboacc
 # curl -sSL https://raw.githubusercontent.com/mufeng05/turboacc/main/add_turboacc.sh -o add_turboacc.sh && bash add_turboacc.sh
