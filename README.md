@@ -55,12 +55,12 @@ luci-app-uhttpd           Web 服务器设置
 luci-app-upnp             UPnP IGD（miniupnpd-nftables）
 luci-app-vlmcsd           KMS 激活服务
 luci-theme-argon          默认主题
-luci-proto-wireguard      WireGuard
 luci-proto-relay          中继
-luci-proto-amneziawg      AmneziaWG
 ```
 
-底层依赖：`adguardhome`、`kmod-oaf`、`amneziawg-tools`、`wireguard-tools`、`natmapt`/`samba4`/`ttyd` 等**已全部移除**。
+底层依赖：`adguardhome`、`kmod-oaf`、`qrencode`。
+
+已从固件移除（不要再装回来）：`samba4`、`ttyd`、`natmapt`、`stuntman`、`WireGuard`、`AmneziaWG`、`ddns-scripts`、`cloudflared`、`hd-idle`、`socat`、`wolplus`、`pushbot`、`timewol`、`usb-printer`、`wifischedule`、`zsh`、`perl`。
 
 `naiveproxy` 与 `sing-box` 的二进制由 workflow 从上游官方 release 下载后放进 `files/usr/bin` 覆盖（`naive` 额外做 UPX 压缩），版本号从 feeds 的 `PKG_VERSION` 解析，不跟随 feeds 编译结果。
 
