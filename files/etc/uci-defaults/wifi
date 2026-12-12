@@ -1,12 +1,20 @@
 #!/bin/sh
-#Power By Qs315490
+# Wifi 默认设置：国家码 CN，并解除出厂禁用
+#
+# 2026-12 修正三处问题：
+#   1. 原写法 `for i in {0..2}` 用了 bash 花括号展开，/bin/sh 是 busybox ash，
+#      不支持该语法 —— 循环体只跑一次且 i 是字面量 `{0..2}`，整段从未生效。
+#   2. 原判断 `[ -e /sys/class/net/wlan$i ]` 依赖 wifi 接口已经起来，但 uci-defaults
+#      是首次开机在服务启动前跑的，那时 wlanX 还不存在，所以永远是假。
+#      改为直接看 /etc/config/wireless 里有没有这个 radio。
+#   3. 结尾裸写 `uci commit` 缺少配置名会报参数错误，改为 `uci commit wireless`。
 
-# Wifi 设置
-for i in {0..2};do
-    if [ -e /sys/class/net/wlan$i ]
-    then
-        uci set wireless.radio${i}.country='AU'
-        uci del wireless.radio${i}.disabled
-    fi
+for i in 0 1 2; do
+	uci -q get wireless.radio$i >/dev/null 2>&1 || continue
+	uci set wireless.radio$i.country='CN'
+	uci -q delete wireless.radio$i.disabled
 done
-uci commit
+
+uci commit wireless
+
+exit 0
