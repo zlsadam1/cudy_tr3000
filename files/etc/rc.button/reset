@@ -1,5 +1,4 @@
 #!/bin/sh
-
 . /lib/functions.sh
 
 OVERLAY="$( grep ' /overlay ' /proc/mounts )"
@@ -7,31 +6,30 @@ OVERLAY="$( grep ' /overlay ' /proc/mounts )"
 case "$ACTION" in
 pressed)
 	[ -z "$OVERLAY" ] && return 0
-
 	return 5
-;;
+	;;
 timeout)
 	. /etc/diag.sh
 	set_state failsafe
-;;
+	;;
 released)
-	if [ "$SEEN" -it 2]
-	then
-		echo "Short press ($SEEN seconds), no action taken." > /dev/console
-		logger "DEBUG: Reset Short press ($SEEN seconds), no action taken."
-	elif [ "$SEEN" -ge 2 -a "$SEEN" -lt 6 ]
-	then
+	# 原写法 `if [ "$SEEN" -it 2]` 有两处笔误：-it 不是 test 运算符、
+	# `2` 和 `]` 之间少一个空格，短按复位键时会在控制台打印
+	# “[` 报错。改成标准写法。
+	if [ "$SEEN" -lt 2 ]; then
+		echo "Short press (${SEEN}s), no action taken." > /dev/console
+		logger "DEBUG: Reset short press (${SEEN}s), no action taken."
+	elif [ "$SEEN" -ge 2 ] && [ "$SEEN" -lt 6 ]; then
 		echo "REBOOT" > /dev/console
 		logger "DEBUG: Reset REBOOT"
 		sync
 		reboot
-	elif [ "$SEEN" -ge 6 -a -n "$OVERLAY" ]
-	then
+	elif [ "$SEEN" -ge 6 ] && [ -n "$OVERLAY" ]; then
 		echo "FACTORY RESET" > /dev/console
-		logger ""DEBUG: Reste FACTORY RESET
+		logger "DEBUG: Reset FACTORY RESET"
 		jffs2reset -y && reboot &
 	fi
-;;
+	;;
 esac
 
 return 0
