@@ -42,9 +42,8 @@ vim /etc/rc.button/reset
 与 `OpenWrt-TR3000.config` 保持一致：
 
 ```text
-luci-app-adguardhome      AdGuardHome（DNS 去广告，内置源码编译版）
+luci-app-adblock-fast    DNS 层广告屏蔽（adblock-fast，用 dnsmasq 出规则）
 luci-app-argon-config     argon 主题设置
-luci-app-autoreboot       定时重启
 luci-app-diskman          磁盘管理（含 btrfs / mdadm / lsblk 支持）
 luci-app-filemanager      文件管理
 luci-app-https-dns-proxy  DoH 客户端
@@ -58,22 +57,15 @@ luci-theme-argon          默认主题
 luci-proto-relay          中继
 ```
 
-底层依赖：`adguardhome`、`kmod-oaf`、`qrencode`。
+底层依赖：`kmod-oaf`、`qrencode`、`adblock-fast`（纯 ucode 脚本，不额外跑进程，只是生成 dnsmasq 规则）。
 
-已从固件移除（不要再装回来）：`samba4`、`ttyd`、`natmapt`、`stuntman`、`WireGuard`、`AmneziaWG`、`ddns-scripts`、`cloudflared`、`hd-idle`、`socat`、`wolplus`、`pushbot`、`timewol`、`usb-printer`、`wifischedule`、`zsh`、`perl`。
+已从固件移除（不要再装回来）：`AdGuardHome`、`autoreboot`（定时重启）、`samba4`、`ttyd`、`natmapt`、`stuntman`、`WireGuard`、`AmneziaWG`、`ddns-scripts`、`cloudflared`、`hd-idle`、`socat`、`wolplus`、`pushbot`、`timewol`、`usb-printer`、`wifischedule`、`zsh`、`perl`。
 
 `naiveproxy` 与 `sing-box` 的二进制由 workflow 从上游官方 release 下载后放进 `files/usr/bin` 覆盖（`naive` 额外做 UPX 压缩），版本号从 feeds 的 `PKG_VERSION` 解析，不跟随 feeds 编译结果。
 
 ## 未内置（需要时自行安装）
 
 `luci-app-turboacc`（MT7981 的 PPE 硬件卸载主线和 immortalwrt 已内置，无需 turboacc）、`luci-app-nft-qos`、`luci-app-haproxy`。
-
-## AdGuardHome 首次配置
-
-`adguardhome` 默认监听 `53`，会与 `dnsmasq` 抢端口。首次进入页面二选一：
-
-- 把 AdGuardHome 的 DNS 监听端口改成 `5353`，让 dnsmasq 转发到它；或
-- 关掉 dnsmasq 的 DNS 服务，由 AdGuardHome 直接接管 53。
 
 ## 流量分载与限速（MT7981）
 
