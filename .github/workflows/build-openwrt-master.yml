@@ -106,6 +106,7 @@ jobs:
       - name: Generate Variables
         run: |
           cp $CONFIG_FILE $OPENWRT_PATH/.config
+          cp $CONFIG_FILE /tmp/repo.config      # 留一份原始清单，编译后用来审计哪些包被丢弃
           cd $OPENWRT_PATH
           make defconfig > /dev/null 2>&1
           # 去掉 .git 后缀，否则产物名和缓存 key 里会出现 immortalwrt.git
@@ -272,20 +273,19 @@ jobs:
           find dl -size -1024c -exec ls -l {} \;
           find dl -size -1024c -exec rm -f {} \;
 
-      - name: Clear old firewall4 patches and apply SONiC FullCone
-        run: |
-          cd $OPENWRT_PATH
-          # 现在的配置已经关掉 turboacc / kmod-nft-fullcone / fullconenat-sonic，
-          # 没选这些包还去打 fullcone 补丁，纯属多一个失败点。
-          # 以后想重新启用，只要把配置里的 kmod-nft-fullcone 打开，这里会自动打补丁。
-          if grep -q '^CONFIG_PACKAGE_kmod-nft-fullcone=y' .config; then
-            echo "检测到 kmod-nft-fullcone，应用 SONiC FullCone 补丁"
-            rm -f package/network/config/firewall4/patches/001-firewall4-add-support-for-fullcone-nat.patch
-            make package/network/config/firewall4/clean
-            curl -sSL https://raw.githubusercontent.com/mufeng05/openwrt-sonic-fullcone/master/add_sonic_fullcone.sh | bash
-          else
-            echo "⚠️ 未启用 kmod-nft-fullcone，跳过 SONiC FullCone 补丁"
-          fi
+      # SONiC FullCone 补丁步骤已停用（2026-12）。
+      # 原因：immortalwrt 的 firewall4 会自动 select kmod-nft-fullcone，
+      # 所以 `.config` 里它几乎总是 =y，原来那个判断形同虚设、补丁其实一直在打；
+      # 而这个补丁是从第三方仓库动态拉脚本去改 firewall4 源码，master 的
+      # firewall4 一变动就可能改坏，典型症状是 LuCI 的网络/防火墙相关页面异常。
+      # 本配置并不需要 fullcone，故停用。需要时取消下面注释即可恢复：
+      #
+      # - name: Clear old firewall4 patches and apply SONiC FullCone
+      #   run: |
+      #     cd $OPENWRT_PATH
+      #     rm -f package/network/config/firewall4/patches/001-firewall4-add-support-for-fullcone-nat.patch
+      #     make package/network/config/firewall4/clean
+      #     curl -sSL https://raw.githubusercontent.com/mufeng05/openwrt-sonic-fullcone/master/add_sonic_fullcone.sh | bash
 
       - name: Check hack patch
         run: |
@@ -352,6 +352,52 @@ jobs:
 
           echo "KERNEL=$(cat *.manifest | grep ^kernel | cut -d- -f2 | tr -d ' ')" >> $GITHUB_ENV
           echo "FIRMWARE_PATH=$PWD" >> $GITHUB_ENV
+
+      # 编译完自动对账：仓库配置里选了哪些包、defconfig 之后还剩哪些、固件里实际装了哪些。
+      # LuCI 少菜单/少页面的根因基本都是"某个包在 defconfig 时被静默丢弃"，
+      # 这个步骤会把它按 ::warning:: 打进日志，不用再靠猜。
+      - name: Audit Config vs Firmware
+        if: steps.compile.outputs.status == 'success'
+        run: |
+          cd $OPENWRT_PATH
+          python3 - <<'PY'
+          import glob, os
+          ow = os.environ['OPENWRT_PATH']
+          P = 'CONFIG_PACKAGE_'
+          def sel(path):
+              out = []
+              for l in open(path, encoding='utf-8', errors='ignore'):
+                  l = l.strip()
+                  if l.startswith(P) and l.endswith('=y') and '_INCLUDE_' not in l:
+                      out.append(l[len(P):-2])
+              return out
+          want = sel('/tmp/repo.config')
+          cfg = set(sel(os.path.join(ow, '.config')))
+          man = set()
+          for f in glob.glob(os.path.join(ow, 'bin/targets/*/*/*.manifest')):
+              for l in open(f, encoding='utf-8', errors='ignore'):
+                  if l.strip():
+                      man.add(l.split(' - ')[0].strip())
+          drop = sorted(x for x in want if x not in cfg)
+          miss = sorted(x for x in want if x not in man and not x.startswith('lib'))
+          luci = sorted(x for x in man if x.startswith('luci-app-'))
+          print(f'仓库配置显式选中 {len(want)} 个包；defconfig 后生效 {len(cfg)} 个；固件 manifest {len(man)} 个包')
+          print(f'固件内 luci-app-* 共 {len(luci)} 个: {" ".join(luci)}')
+          # LuCI 主干体检：缺这几个包就会“只有 app 菜单、没有 状态/网络/系统 主干”
+          req = ['luci-base', 'luci-mod-admin-full', 'luci-mod-network',
+                 'luci-mod-status', 'luci-mod-system']
+          lost = [x for x in req if x not in man]
+          if lost:
+              print(f'::error::LuCI 主干包缺失: {" ".join(lost)} —— 界面上 状态/网络/系统 会大面积缺项')
+          else:
+              print('LuCI 主干包齐全: base + admin-full/network/status/system')
+          print(f'==== 被 defconfig 丢弃 {len(drop)} 个（feeds 里找不到该包）====')
+          for x in drop:
+              print(f'::warning::配置项 {x} 被 defconfig 丢弃，检查它所属 feed 是否安装成功')
+          print(f'==== 选中但没进固件 {len(miss)} 个 ====')
+          for x in miss:
+              print(f'::warning::包 {x} 已选中但 manifest 里没有')
+          PY
 
       - name: Upload Firmware To Artifact
         if: steps.compile.outputs.status == 'success' && env.FIRMWARE_RELEASE != 'true'
