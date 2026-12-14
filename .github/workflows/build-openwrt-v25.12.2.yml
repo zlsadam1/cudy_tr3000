@@ -2,10 +2,8 @@ name: CUDY_TR3000_V1_114M_IM_V25.12.2
 
 on:
   workflow_dispatch:
-  # 定版分支不适合天天重建，需要时手动触发即可。
-  # 想改成定时构建就把下面两行的注释去掉：
-  # schedule:
-  #   - cron: "0 19 * * *"
+  schedule:
+    - cron: "0 1 */5 * *"    # 与 master 错峰 6 小时（UTC 01:00 = 北京 09:00）
 
 # 内置 GITHUB_TOKEN 默认是只读的（2023 年后新建的仓库），必须显式授予写权限，
 # 否则 ncipollo/release-action 会报 "Resource not accessible by integration"。
@@ -14,7 +12,7 @@ permissions:
 
 # 定时任务与手动触发撞车时，两个构建会同时抢同一份缓存仓库，
 # 结果把缓存的 tag 冲突掉，之后每次恢复缓存都失败。这里强制串行。
-# group 里带 workflow 名，所以它不会和 master 那份互相排队。
+# group 里带 workflow 名，所以两份 workflow 不会互相排队。
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
@@ -91,7 +89,7 @@ jobs:
           root-reserve-mb: 1024
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Clone Source Code
         run: |
@@ -216,22 +214,6 @@ jobs:
           du -h $OPENWRT_PATH/files
           tree -ifh $OPENWRT_PATH/files
 
-          # - name: Download AdGuardHome
-          #   run: |
-          #     cd $OPENWRT_PATH
-          #     LATEST_VERSION=$(curl -s https://api.github.com/repos/AdguardTeam/AdGuardHome/releases/latest | grep '"tag_name":' | sed -E 's/.*"v([^"]+)".*/\1/')
-          #     curl -LO https://github.com/AdguardTeam/AdGuardHome/releases/download/v$LATEST_VERSION/AdGuardHome_linux_arm64.tar.gz
-          #     tar -zxvf AdGuardHome_linux_arm64.tar.gz
-          #     mv AdGuardHome AdGuardHome_temp
-          #     ls -lh  AdGuardHome_temp
-          #      # -0：无损 -2：标准 -3: 较高 -9:最高 --best：最佳
-          #     upx -6 AdGuardHome_temp/AdGuardHome
-          #     ls -lh  AdGuardHome_temp
-          #     mv AdGuardHome_temp/AdGuardHome $OPENWRT_PATH/files/usr/bin/
-          #     ls -lh
-          #     du -h $OPENWRT_PATH/files
-          #     tree -ifh $OPENWRT_PATH/files
-
       - name: Download naiveproxy
         run: |
           cd $OPENWRT_PATH
@@ -278,20 +260,19 @@ jobs:
           find dl -size -1024c -exec ls -l {} \;
           find dl -size -1024c -exec rm -f {} \;
 
-      - name: Clear old firewall4 patches and apply SONiC FullCone
-        run: |
-          cd $OPENWRT_PATH
-          # 现在的配置已经关掉 turboacc / kmod-nft-fullcone / fullconenat-sonic，
-          # 没选这些包还去打 fullcone 补丁，纯属多一个失败点。
-          # 以后想重新启用，只要把配置里的 kmod-nft-fullcone 打开，这里会自动打补丁。
-          if grep -q '^CONFIG_PACKAGE_kmod-nft-fullcone=y' .config; then
-            echo "检测到 kmod-nft-fullcone，应用 SONiC FullCone 补丁"
-            rm -f package/network/config/firewall4/patches/001-firewall4-add-support-for-fullcone-nat.patch
-            make package/network/config/firewall4/clean
-            curl -sSL https://raw.githubusercontent.com/mufeng05/openwrt-sonic-fullcone/master/add_sonic_fullcone.sh | bash
-          else
-            echo "⚠️ 未启用 kmod-nft-fullcone，跳过 SONiC FullCone 补丁"
-          fi
+      # SONiC FullCone 补丁步骤已停用（2026-12）。
+      # 原因：immortalwrt 的 firewall4 会自动 select kmod-nft-fullcone，
+      # 所以 `.config` 里它几乎总是 =y，原来那个判断形同虚设、补丁其实一直在打；
+      # 而这个补丁是从第三方仓库动态拉脚本去改 firewall4 源码，上游 firewall4
+      # 一变动就可能改坏，典型症状是 LuCI 的网络/防火墙相关页面异常。
+      # 本配置并不需要 fullcone，故停用。需要时取消下面注释即可恢复：
+      #
+      # - name: Clear old firewall4 patches and apply SONiC FullCone
+      #   run: |
+      #     cd $OPENWRT_PATH
+      #     rm -f package/network/config/firewall4/patches/001-firewall4-add-support-for-fullcone-nat.patch
+      #     make package/network/config/firewall4/clean
+      #     curl -sSL https://raw.githubusercontent.com/mufeng05/openwrt-sonic-fullcone/master/add_sonic_fullcone.sh | bash
 
       - name: Check hack patch
         run: |
@@ -300,10 +281,8 @@ jobs:
           echo -e "\n\n\n"
           # rm -rf target/linux/generic/hack-6.12/952-add-net-conntrack-events-support-multiple-registrant.patch
           # rm -rf target/linux/generic/hack-6.12/953-net-patch-linux-kernel-to-support-shortcut-fe.patch
-          # rm -rf package/network/utils/nftables/patches/100-nftables-add-fullcone-expression-support.patch
           # rm -rf target/linux/generic/hack-6.18/952-net-conntrack-events-support-multiple-registrant.patch
-          # 原来写死 hack-6.18，内核版本号一变 ls 就报错，整条流水线直接中断。
-          # 定版 tag 的内核号跟 master 不一样，这里更要按通配走。
+          # 原来写死 hack-6.18，内核版本号一变 ls 就报错，整条流水线直接中断
           ls -d target/linux/generic/hack-* 2>/dev/null || echo "没有 hack-* 目录"
           ls -l target/linux/generic/hack-*/ 2>/dev/null || true
 
@@ -347,6 +326,9 @@ jobs:
 
           cd $OPENWRT_PATH/bin/targets/*/*
           cat sha256sums
+          # LuCI 主干体检：缺这几个包，界面就只剩各 app 菜单（状态/网络/系统大面积缺项）
+          missing=$(for p in luci-base luci-mod-admin-full luci-mod-network luci-mod-status luci-mod-system; do grep -q "^$p - " *.manifest || echo $p; done)
+          [ -z "$missing" ] && echo "LuCI 主干包齐全" || echo "::error::LuCI 主干包缺失: $missing"
           cp $OPENWRT_PATH/.config build.config
           # apk 格式下 glob 为空时 mv 会直接报错中断整步，用 find 更稳
           mkdir -p packages
@@ -374,7 +356,7 @@ jobs:
         with:
           name: R${{ env.DATE }} for ${{ env.FIRMWARE_TAG }}
           allowUpdates: true
-          # 同一个 tag 每次重建，不清掉旧资产会越堆越多，容易让人下到上一版镜像
+          # 同一个 tag 反复重建，不清掉旧资产会越堆越多，容易让人下到上一版镜像
           removeArtifacts: true
           tag: ${{ env.FIRMWARE_TAG }}
           token: ${{ secrets.GITHUB_TOKEN }}
