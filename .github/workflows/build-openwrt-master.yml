@@ -3,7 +3,7 @@ name: CUDY_TR3000_V1_114M_IM_MASTER
 on:
   workflow_dispatch:
   schedule:
-    - cron: "0 19 */5 * *"
+    - cron: "0 19 */5 * *"   # 每 5 天一次（UTC 19:00 = 北京 03:00）；v25.12.2 那份错峰 +6h
 
 # 内置 GITHUB_TOKEN 默认是只读的（2023 年后新建的仓库），必须显式授予写权限，
 # 否则 ncipollo/release-action 会报 "Resource not accessible by integration"。
@@ -12,6 +12,7 @@ permissions:
 
 # 定时任务与手动触发撞车时，两个构建会同时抢同一份缓存仓库，
 # 结果把缓存的 tag 冲突掉，之后每次恢复缓存都失败。这里强制串行。
+# group 里带 workflow 名，所以两份 workflow 不会互相排队。
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
@@ -86,7 +87,7 @@ jobs:
           root-reserve-mb: 1024
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Clone Source Code
         run: |
@@ -94,6 +95,7 @@ jobs:
           git clone -b $REPO_BRANCH --single-branch $REPO_URL openwrt
           cd openwrt
           echo "OPENWRT_PATH=$PWD" >> $GITHUB_ENV
+          echo "源码实际版本: $(git describe --tags --always 2>/dev/null || git rev-parse --short HEAD)"
           COMMIT_AUTHOR=$(git show -s --date=short --format="作者: %an")
           echo "COMMIT_AUTHOR=$COMMIT_AUTHOR" >> $GITHUB_ENV
           COMMIT_DATE=$(git show -s --date=short --format="时间: %ci")
@@ -106,7 +108,6 @@ jobs:
       - name: Generate Variables
         run: |
           cp $CONFIG_FILE $OPENWRT_PATH/.config
-          cp $CONFIG_FILE /tmp/repo.config      # 留一份原始清单，编译后用来审计哪些包被丢弃
           cd $OPENWRT_PATH
           make defconfig > /dev/null 2>&1
           # 去掉 .git 后缀，否则产物名和缓存 key 里会出现 immortalwrt.git
@@ -248,22 +249,6 @@ jobs:
           mv -f "$NAIVE" $OPENWRT_PATH/files/usr/bin/naive
           ls -lh $OPENWRT_PATH/files/usr/bin/naive
 
-          # - name: Download AdGuardHome
-          #   run: |
-          #     cd $OPENWRT_PATH
-          #     LATEST_VERSION=$(curl -s https://api.github.com/repos/AdguardTeam/AdGuardHome/releases/latest | grep '"tag_name":' | sed -E 's/.*"v([^"]+)".*/\1/')
-          #     curl -LO https://github.com/AdguardTeam/AdGuardHome/releases/download/v$LATEST_VERSION/AdGuardHome_linux_arm64.tar.gz
-          #     tar -zxvf AdGuardHome_linux_arm64.tar.gz
-          #     mv AdGuardHome AdGuardHome_temp
-          #     ls -lh  AdGuardHome_temp
-          #      # -0：无损 -2：标准 -3: 较高 -9:最高 --best：最佳
-          #     upx -6 AdGuardHome_temp/AdGuardHome
-          #     ls -lh  AdGuardHome_temp
-          #     mv AdGuardHome_temp/AdGuardHome $OPENWRT_PATH/files/usr/bin/
-          #     ls -lh
-          #     du -h $OPENWRT_PATH/files
-          #     tree -ifh $OPENWRT_PATH/files
-
       - name: Download DL Package
         run: |
           cd $OPENWRT_PATH
@@ -276,8 +261,8 @@ jobs:
       # SONiC FullCone 补丁步骤已停用（2026-12）。
       # 原因：immortalwrt 的 firewall4 会自动 select kmod-nft-fullcone，
       # 所以 `.config` 里它几乎总是 =y，原来那个判断形同虚设、补丁其实一直在打；
-      # 而这个补丁是从第三方仓库动态拉脚本去改 firewall4 源码，master 的
-      # firewall4 一变动就可能改坏，典型症状是 LuCI 的网络/防火墙相关页面异常。
+      # 而这个补丁是从第三方仓库动态拉脚本去改 firewall4 源码，上游 firewall4
+      # 一变动就可能改坏，典型症状是 LuCI 的网络/防火墙相关页面异常。
       # 本配置并不需要 fullcone，故停用。需要时取消下面注释即可恢复：
       #
       # - name: Clear old firewall4 patches and apply SONiC FullCone
@@ -339,6 +324,9 @@ jobs:
 
           cd $OPENWRT_PATH/bin/targets/*/*
           cat sha256sums
+          # LuCI 主干体检：缺这几个包，界面就只剩各 app 菜单（状态/网络/系统大面积缺项）
+          missing=$(for p in luci-base luci-mod-admin-full luci-mod-network luci-mod-status luci-mod-system; do grep -q "^$p - " *.manifest || echo $p; done)
+          [ -z "$missing" ] && echo "LuCI 主干包齐全" || echo "::error::LuCI 主干包缺失: $missing"
           cp $OPENWRT_PATH/.config build.config
           # apk 格式下 glob 为空时 mv 会直接报错中断整步，用 find 更稳
           mkdir -p packages
@@ -353,52 +341,6 @@ jobs:
           echo "KERNEL=$(cat *.manifest | grep ^kernel | cut -d- -f2 | tr -d ' ')" >> $GITHUB_ENV
           echo "FIRMWARE_PATH=$PWD" >> $GITHUB_ENV
 
-      # 编译完自动对账：仓库配置里选了哪些包、defconfig 之后还剩哪些、固件里实际装了哪些。
-      # LuCI 少菜单/少页面的根因基本都是"某个包在 defconfig 时被静默丢弃"，
-      # 这个步骤会把它按 ::warning:: 打进日志，不用再靠猜。
-      - name: Audit Config vs Firmware
-        if: steps.compile.outputs.status == 'success'
-        run: |
-          cd $OPENWRT_PATH
-          python3 - <<'PY'
-          import glob, os
-          ow = os.environ['OPENWRT_PATH']
-          P = 'CONFIG_PACKAGE_'
-          def sel(path):
-              out = []
-              for l in open(path, encoding='utf-8', errors='ignore'):
-                  l = l.strip()
-                  if l.startswith(P) and l.endswith('=y') and '_INCLUDE_' not in l:
-                      out.append(l[len(P):-2])
-              return out
-          want = sel('/tmp/repo.config')
-          cfg = set(sel(os.path.join(ow, '.config')))
-          man = set()
-          for f in glob.glob(os.path.join(ow, 'bin/targets/*/*/*.manifest')):
-              for l in open(f, encoding='utf-8', errors='ignore'):
-                  if l.strip():
-                      man.add(l.split(' - ')[0].strip())
-          drop = sorted(x for x in want if x not in cfg)
-          miss = sorted(x for x in want if x not in man and not x.startswith('lib'))
-          luci = sorted(x for x in man if x.startswith('luci-app-'))
-          print(f'仓库配置显式选中 {len(want)} 个包；defconfig 后生效 {len(cfg)} 个；固件 manifest {len(man)} 个包')
-          print(f'固件内 luci-app-* 共 {len(luci)} 个: {" ".join(luci)}')
-          # LuCI 主干体检：缺这几个包就会“只有 app 菜单、没有 状态/网络/系统 主干”
-          req = ['luci-base', 'luci-mod-admin-full', 'luci-mod-network',
-                 'luci-mod-status', 'luci-mod-system']
-          lost = [x for x in req if x not in man]
-          if lost:
-              print(f'::error::LuCI 主干包缺失: {" ".join(lost)} —— 界面上 状态/网络/系统 会大面积缺项')
-          else:
-              print('LuCI 主干包齐全: base + admin-full/network/status/system')
-          print(f'==== 被 defconfig 丢弃 {len(drop)} 个（feeds 里找不到该包）====')
-          for x in drop:
-              print(f'::warning::配置项 {x} 被 defconfig 丢弃，检查它所属 feed 是否安装成功')
-          print(f'==== 选中但没进固件 {len(miss)} 个 ====')
-          for x in miss:
-              print(f'::warning::包 {x} 已选中但 manifest 里没有')
-          PY
-
       - name: Upload Firmware To Artifact
         if: steps.compile.outputs.status == 'success' && env.FIRMWARE_RELEASE != 'true'
         uses: actions/upload-artifact@v4
@@ -412,7 +354,7 @@ jobs:
         with:
           name: R${{ env.DATE }} for ${{ env.FIRMWARE_TAG }}
           allowUpdates: true
-          # 同一个 tag 每天重建，不清掉旧资产会越堆越多，容易让人下到上一版镜像
+          # 同一个 tag 反复重建，不清掉旧资产会越堆越多，容易让人下到上一版镜像
           removeArtifacts: true
           tag: ${{ env.FIRMWARE_TAG }}
           token: ${{ secrets.GITHUB_TOKEN }}
