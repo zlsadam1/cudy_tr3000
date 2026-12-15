@@ -3,16 +3,15 @@ name: CUDY_TR3000_V1_114M_IM_V25.12.2
 on:
   workflow_dispatch:
   schedule:
-    - cron: "0 1 */5 * *"    # 与 master 错峰 6 小时（UTC 01:00 = 北京 09:00）
+    - cron: "0 1 */5 * *"    # 每 5 天一次（UTC 01:00 = 北京 09:00）
 
 # 内置 GITHUB_TOKEN 默认是只读的（2023 年后新建的仓库），必须显式授予写权限，
 # 否则 ncipollo/release-action 会报 "Resource not accessible by integration"。
 permissions:
   contents: write
 
-# 定时任务与手动触发撞车时，两个构建会同时抢同一份缓存仓库，
+# 定时任务与手动触发撞车时，两次构建会同时抢同一份缓存仓库，
 # 结果把缓存的 tag 冲突掉，之后每次恢复缓存都失败。这里强制串行。
-# group 里带 workflow 名，所以两份 workflow 不会互相排队。
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
