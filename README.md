@@ -3,13 +3,12 @@
 ## Version
 
 ```text
-CUDY_TR3000_V1_114M_IM_MASTER:   tag immortalwrt master
 CUDY_TR3000_V1_114M_IM_V25.12.2: tag immortalwrt v25.12.2
 ```
 
 ## Config
 
-- Buildinfo: <https://github.com/zlsadam1/cudy_tr3000/releases/download/CUDY_TR3000_V1_114M_IM_MASTER/config.buildinfo>
+- Buildinfo: <https://github.com/zlsadam1/cudy_tr3000/releases/download/CUDY_TR3000_V1_114M_IM_V25.12.2/config.buildinfo>
 - 配置文件: <https://raw.githubusercontent.com/zlsadam1/cudy_tr3000/refs/heads/main/OpenWrt-TR3000.config>
 
 ## 默认值
@@ -46,9 +45,8 @@ luci-app-adblock-fast    DNS 层广告屏蔽（adblock-fast，用 dnsmasq 出规
 luci-app-argon-config     argon 主题设置
 luci-app-diskman          磁盘管理（含 btrfs / mdadm / lsblk 支持）
 luci-app-filemanager      文件管理
-luci-app-https-dns-proxy  DoH 客户端
 luci-app-oaf              应用过滤（OpenAppFilter）
-luci-app-passwall         透明代理（INCLUDE_SingBox + INCLUDE_NaiveProxy）
+luci-app-passwall         透明代理（INCLUDE_Xray + INCLUDE_SingBox + INCLUDE_NaiveProxy + INCLUDE_Geoview）
 luci-app-trafficctl       流量控制（替代 eqosplus）
 luci-app-uhttpd           Web 服务器设置
 luci-app-upnp             UPnP IGD（miniupnpd-nftables）
@@ -57,11 +55,13 @@ luci-theme-argon          默认主题
 luci-proto-relay          中继
 ```
 
-底层依赖：`kmod-oaf`、`qrencode`、`adblock-fast`（纯 ucode 脚本，不额外跑进程，只是生成 dnsmasq 规则）。
+底层依赖：`kmod-oaf`、`qrencode`、`adblock-fast`（纯 ucode 脚本，不额外跑进程，只是生成 dnsmasq 规则；配套的四个 GNU 工具 `gawk`、`grep`、`sed`、`coreutils-sort` 也一并装上了，否则 LuCI 会提示缺少推荐软件包）、`xray-core`、`geoview`、`v2ray-geoip`、`v2ray-geosite`。
 
-已从固件移除（不要再装回来）：`AdGuardHome`、`autoreboot`（定时重启）、`samba4`、`ttyd`、`natmapt`、`stuntman`、`WireGuard`、`AmneziaWG`、`ddns-scripts`、`cloudflared`、`hd-idle`、`socat`、`wolplus`、`pushbot`、`timewol`、`usb-printer`、`wifischedule`、`zsh`、`perl`。
+已从固件移除（不要再装回来）：`AdGuardHome`、`https-dns-proxy`、`autoreboot`（定时重启）、`samba4`、`ttyd`、`natmapt`、`stuntman`、`WireGuard`、`AmneziaWG`、`ddns-scripts`、`cloudflared`、`hd-idle`、`socat`、`wolplus`、`pushbot`、`timewol`、`usb-printer`、`wifischedule`、`zsh`、`perl`。
 
 `naiveproxy` 与 `sing-box` 的二进制由 workflow 从上游官方 release 下载后放进 `files/usr/bin` 覆盖（`naive` 额外做 UPX 压缩），版本号从 feeds 的 `PKG_VERSION` 解析，不跟随 feeds 编译结果。
+
+`xray-core` 与 `geoview` 没有做预编译覆盖，仍是 feeds 源码编译（Go，依赖 `golang/host`）；Geo View 的数据由 `v2ray-geoip`/`v2ray-geosite` 提供，装入后 `/usr/share/v2ray/` 下约 27MB（geoip.dat 约 16MB、geosite.dat 约 11MB）。
 
 ## 未内置（需要时自行安装）
 
@@ -86,10 +86,9 @@ fw4 在创建硬件 flowtable 失败时会自动降级为软件分载并打印 `
 
 ## Actions
 
-固件由 GitHub Actions 构建，两个 workflow：
+固件由 GitHub Actions 构建，只有一个 workflow：
 
-- `build-openwrt-master.yml`：每日 19:00(UTC) 定时 + 手动，跟随 immortalwrt master
-- `build-openwrt-v25.12.2.yml`：仅手动，跟随 tag `v25.12.2`
+- `build-openwrt-v25.12.2.yml`：每 5 天 01:00(UTC)（北京 09:00）定时 + 手动，跟随 tag `v25.12.2`
 
 同一 tag 反复重建，release 会先清空旧资产再上传新固件（`removeArtifacts`）。
 
