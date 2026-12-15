@@ -55,13 +55,13 @@ luci-theme-argon          默认主题
 luci-proto-relay          中继
 ```
 
-底层依赖：`kmod-oaf`、`qrencode`、`adblock-fast`（纯 ucode 脚本，不额外跑进程，只是生成 dnsmasq 规则；配套的四个 GNU 工具 `gawk`、`grep`、`sed`、`coreutils-sort` 也一并装上了，否则 LuCI 会提示缺少推荐软件包）、`xray-core`、`geoview`、`v2ray-geoip`、`v2ray-geosite`。
+底层依赖：`kmod-oaf`、`qrencode`、`adblock-fast`（纯 ucode 脚本，不额外跑进程，只是生成 dnsmasq 规则；配套的四个 GNU 工具 `gawk`、`grep`、`sed`、`coreutils-sort` 也一并装上了，否则 LuCI 会提示缺少推荐软件包）、`geoview`、`v2ray-geoip`、`v2ray-geosite`。
 
 已从固件移除（不要再装回来）：`AdGuardHome`、`https-dns-proxy`、`autoreboot`（定时重启）、`samba4`、`ttyd`、`natmapt`、`stuntman`、`WireGuard`、`AmneziaWG`、`ddns-scripts`、`cloudflared`、`hd-idle`、`socat`、`wolplus`、`pushbot`、`timewol`、`usb-printer`、`wifischedule`、`zsh`、`perl`。
 
-`naiveproxy` 与 `sing-box` 的二进制由 workflow 从上游官方 release 下载后放进 `files/usr/bin` 覆盖（`naive` 额外做 UPX 压缩），版本号从 feeds 的 `PKG_VERSION` 解析，不跟随 feeds 编译结果。
+`naiveproxy`、`sing-box` 与 `xray` 的二进制由 workflow 从上游官方 release 下载后放进 `files/usr/bin` 覆盖（`naive`、`xray` 额外做 UPX 压缩），版本号从 feeds 的 `PKG_VERSION` 解析，不跟随 feeds 编译结果。其中 Xray 关掉了 feeds 源码编译（`INCLUDE_Xray` 与 `xray-core` 都设为 not set，二进制只由覆盖层提供）。
 
-`xray-core` 与 `geoview` 没有做预编译覆盖，仍是 feeds 源码编译（Go，依赖 `golang/host`）；Geo View 的数据由 `v2ray-geoip`/`v2ray-geosite` 提供，装入后 `/usr/share/v2ray/` 下约 27MB（geoip.dat 约 16MB、geosite.dat 约 11MB）。
+`geoview` 没有做预编译覆盖，仍是 feeds 源码编译（Go，依赖 `golang/host`）；Geo View 的数据由 `v2ray-geoip`/`v2ray-geosite` 提供，装入后 `/usr/share/v2ray/` 下约 27MB（geoip.dat 约 16MB、geosite.dat 约 11MB）。
 
 ## 未内置（需要时自行安装）
 
