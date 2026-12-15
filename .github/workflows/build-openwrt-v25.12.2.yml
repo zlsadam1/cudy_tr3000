@@ -173,21 +173,62 @@ jobs:
           du -h $OPENWRT_PATH/files
           tree -ifh $OPENWRT_PATH/files
 
-      # - name: Download xray
-      #   run: |
-      #     cd $OPENWRT_PATH
-      #     LATEST_VERSION=$(curl -s https://api.github.com/repos/XTLS/Xray-core/releases/latest | grep '"tag_name":' | sed -E 's/.*"v([^"]+)".*/\1/')
-      #     curl -LO https://github.com/XTLS/Xray-core/releases/download/v$LATEST_VERSION/Xray-linux-arm64-v8a.zip
-      #     unzip Xray-linux-arm64-v8a.zip -d Xray-linux-arm64-v8a
-      #     rm Xray-linux-arm64-v8a.zip
-      #     # -0：无损 -2：标准 -3: 较高 -9:最高 --best：最佳
-      #     upx -6 Xray-linux-arm64-v8a/xray
+      - name: Download xray
+        run: |
+          cd $OPENWRT_PATH
 
-      #     mkdir -p $OPENWRT_PATH/files/usr/bin
-      #     mv Xray-linux-arm64-v8a/xray $OPENWRT_PATH/files/usr/bin/
-      #     ls -lh
-      #     du -h $OPENWRT_PATH/files
-      #     tree -ifh $OPENWRT_PATH/files
+          # 版本从 feeds 的 xray-core Makefile 里解析：跟 passwall-packages 对齐，
+          # 也不吃 GitHub API 匿名限频（60 次/小时，runner IP 共享，取 latest 会被限成空值）。
+          # 配置里已关掉 xray-core 源码编译，二进制只靠这一步提供，所以失败必须停下，不能静默跳过。
+          MK=$(find feeds -path "*/xray-core/Makefile" | head -1)
+          if [ -z "$MK" ]; then
+            echo "::error::未找到 xray-core/Makefile，无法确定 Xray 版本"
+            exit 1
+          fi
+          VER=$(sed -n 's/^PKG_VERSION:=//p' "$MK" | tr -d ' \r')
+          if [ -z "$VER" ]; then
+            echo "::error::未能从 $MK 解析 PKG_VERSION"
+            exit 1
+          fi
+          ZIP="Xray-linux-arm64-v8a.zip"
+          URL="https://github.com/XTLS/Xray-core/releases/download/v${VER}/${ZIP}"
+          echo "xray version: v${VER}"
+          if ! curl -fsSL -o "$ZIP" "$URL"; then
+            echo "::error::下载失败: $URL"
+            exit 1
+          fi
+
+          # 官方 .dgst 里的 SHA2-256：取不到 .dgst 就只告警；取到了但校验不匹配则中止
+          EXP=$(curl -fsSL "${URL}.dgst" 2>/dev/null | sed -n 's/^SHA2-256=[[:space:]]*//p' | head -1 | tr -d ' \r')
+          if [ -n "$EXP" ]; then
+            GOT=$(sha256sum "$ZIP" | cut -d' ' -f1)
+            if [ "$GOT" != "$EXP" ]; then
+              echo "::error::${ZIP} 校验失败（期望 $EXP，实际 $GOT）"
+              exit 1
+            fi
+            echo "sha256 校验通过: $GOT"
+          else
+            echo "⚠️ 未能获取 .dgst 校验值，跳过校验"
+          fi
+
+          rm -rf xray_tmp && mkdir -p xray_tmp
+          unzip -q "$ZIP" -d xray_tmp
+          rm -f "$ZIP"
+          XRAY=$(find xray_tmp -type f -name xray | head -1)
+          if [ -z "$XRAY" ] || [ ! -s "$XRAY" ]; then
+            echo "::error::解包后未找到 xray 二进制"
+            exit 1
+          fi
+
+          # -0：无损 -2：标准 -3：较高 -9：最高 --best：最佳
+          # xray 是 Go 静态编译的大体积二进制，UPX 压不动就保留原文件
+          upx -6 "$XRAY" || echo "⚠️ UPX 压缩失败，使用原始二进制"
+
+          mkdir -p $OPENWRT_PATH/files/usr/bin
+          mv -f "$XRAY" $OPENWRT_PATH/files/usr/bin/xray
+          ls -lh $OPENWRT_PATH/files/usr/bin/xray
+          du -h $OPENWRT_PATH/files
+          tree -ifh $OPENWRT_PATH/files
 
       - name: Download sing-box
         run: |
